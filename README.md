@@ -90,6 +90,9 @@ no accounts or keys were available. Test them with your own test keys before rel
 
 ## Documentation
 
+- [Walkthrough guide with screenshots (Word)](SocietyConnect_DOC/SocietyConnect_User_Walkthrough.docx)
+- [Walkthrough slide deck (PowerPoint)](SocietyConnect_DOC/SocietyConnect_Walkthrough.pptx)
+- [Application screenshots](SocietyConnect_DOC/Walkthrough_Images/)
 - [Setup and troubleshooting](SocietyConnect_DOC/SETUP.md)
 - [User guide by role](SocietyConnect_DOC/USER_GUIDE.md)
 - [API reference](SocietyConnect_DOC/API.md)
