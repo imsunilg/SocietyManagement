@@ -20,9 +20,15 @@ SocietyConnect_Package\SocietyConnect_Setup_<date>_<time>.zip
 It holds the database as it is at that moment, the uploaded files the database refers to and the project. Make
 a new package whenever you want the other computer to receive newer data.
 
-> **The package is private.** It contains personal details, password hashes and the key that decrypts
+> **Treat a package as private.** It contains personal details, password hashes and the key that decrypts
 > identity-proof numbers. Share it only with people who may see that data, and delete copies you no longer
-> need. It is excluded from git.
+> need. Git ignores new packages.
+>
+> One demo-data package, `SocietyConnect_Setup_20261130_002944.zip`, was deliberately added to the public git
+> repository. Its data and encryption key are therefore public. Before storing real resident data, either on
+> the computer it was made on or on one set up from it, start a new database with a new
+> `FIELD_ENCRYPTION_KEY`, `SEED_DEMO=false` and new passwords. Changing the key alone makes already stored ID
+> proof numbers unreadable.
 
 ## 2. On the new computer
 
