@@ -21,7 +21,7 @@ connection = os.environ["DB_CONNECTION"]
 database = re.search(r"Database=([^;]+)", connection, re.I).group(1)
 os.environ.update(
     DB_CONNECTION=re.sub(r"Database=[^;]+", f"Database={database}_Test", connection, flags=re.I),
-    DJANGO_SETTINGS_MODULE="config.settings", DEBUG="true", SEED_DEMO="true", DEMO_PASSWORD="Society@123",
+    DJANGO_SETTINGS_MODULE="config.settings", DEBUG="true", SEED_DEMO="true", DEMO_LOGIN="", DEMO_PASSWORD="Society@123",
     ADMIN_PASSWORD="Society@123", ADMIN_EMAIL="superadmin@societyconnect.local", RUN_SCHEDULER="false",
     RAZORPAY_KEY_ID="", RAZORPAY_KEY_SECRET="", RAZORPAY_WEBHOOK_SECRET="test-webhook-secret",
     ALLOW_SIMULATED_PAYMENTS="true", CLOUDINARY_URL="", FIREBASE_CREDENTIALS_FILE="",
@@ -35,12 +35,13 @@ import django  # noqa: E402
 django.setup()
 
 import psycopg  # noqa: E402
+from django.conf import settings  # noqa: E402
 from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
 from django.core.management import call_command  # noqa: E402
-from django.test import Client  # noqa: E402
+from django.test import Client, override_settings  # noqa: E402
 from psycopg import sql  # noqa: E402
 
-from core import db  # noqa: E402
+from core import db, migrator  # noqa: E402
 from core.seed import _png  # noqa: E402
 
 PASSWORD = "Society@123"
@@ -119,6 +120,16 @@ class Base(unittest.TestCase):
         return response.json()
 
 
+class MigrationTests(Base):
+    def test_scripts_apply_again_to_an_existing_database(self):
+        # what happens on the first start after any repeatable script changes
+        db.call("fn_migration_record", "R__010_core.sql", "outdated")
+        applied = migrator.migrate()
+        self.assertEqual(sorted(applied), sorted(f.name for f in (settings.DB_DIR / "migrations").glob("R__*.sql")))
+        self.assertEqual(migrator.migrate(), [])
+        self.assertTrue(self.items("admin", "flats"))
+
+
 class AuthTests(Base):
     def test_login_refresh_logout(self):
         session = Session(PEOPLE["resident"])
@@ -133,6 +144,24 @@ class AuthTests(Base):
         self.assertEqual(session.client.post("/api/auth/refresh/", {"a": 1}).status_code, 400)
         self.assertEqual(session.client.post("/api/auth/logout/", {}, content_type="application/json").status_code, 200)
         self.assertEqual(session.client.post("/api/auth/refresh/", {}, content_type="application/json").status_code, 401)
+
+    def test_demo_accounts(self):
+        client = Client()
+        data = client.get("/api/auth/demo/").json()
+        self.assertEqual([a["email"] for a in data["accounts"]],
+                         [PEOPLE[k] for k in ("admin", "resident", "guard", "committee", "super")])
+        self.assertTrue(all("password_hash" not in a for a in data["accounts"]))
+        for account in data["accounts"]:
+            Session(account["email"], data["password"])
+        # an account whose password was changed is no longer offered
+        guard = self.who("guard").user["id"]
+        self.call("admin", "patch", f"/api/users/{guard}/", {"password": "Changed@Pass93"})
+        try:
+            self.assertNotIn(PEOPLE["guard"], [a["email"] for a in client.get("/api/auth/demo/").json()["accounts"]])
+        finally:
+            self.call("admin", "patch", f"/api/users/{guard}/", {"password": PASSWORD})
+        with override_settings(DEMO_LOGIN=False):
+            self.assertEqual(client.get("/api/auth/demo/").json(), {"password": None, "accounts": []})
 
     def test_bad_credentials_lockout_and_tokens(self):
         client = Client()

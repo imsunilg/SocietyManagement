@@ -1,16 +1,47 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building2, CheckCircle2 } from "lucide-react";
+import { Building2, CheckCircle2, Crown, Home, Loader2, LogIn, ShieldCheck, UserCog, Users } from "lucide-react";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
+import { useFetch } from "../lib/hooks.js";
 import { Button } from "../ui/kit.jsx";
 import { Form } from "../ui/form.jsx";
 
-// shown only by the development server, matching the seeded demo data
-const DEMO = [
-  ["Administrator", "admin@omkar.local"], ["Resident", "resident@omkar.local"], ["Security", "guard@omkar.local"],
-  ["Committee", "committee@omkar.local"], ["Super admin", "superadmin@societyconnect.local"],
-];
+const DEMO_ROLES = {
+  super: { title: "Super admin", text: "All societies and permissions", icon: Crown, color: "purple" },
+  admin: { title: "Society admin", text: "Billing, residents, reports", icon: UserCog, color: "teal" },
+  resident: { title: "Resident", text: "Bills, complaints, visitors", icon: Home, color: "blue" },
+  security: { title: "Security guard", text: "Gate entry and exit", icon: ShieldCheck, color: "amber" },
+  committee: { title: "Committee member", text: "Approvals, polls, finance", icon: Users, color: "green" },
+};
+
+/** One-click sample sign-ins. The server returns none unless demo login is enabled. */
+function DemoLogins({ onPick, busy }) {
+  const { data } = useFetch(() => api.get("/auth/demo/"), []);
+  if (!data?.accounts.length) return null;
+  return (
+    <section className="demo" aria-label="Demo accounts">
+      <h3>Try a demo account</h3>
+      <p className="small muted">Select a role to sign in instantly. Password for all: <code>{data.password}</code></p>
+      <div className="demo-grid">
+        {data.accounts.map((account) => {
+          const role = DEMO_ROLES[account.is_super ? "super" : account.role];
+          const Icon = busy === account.email ? Loader2 : role.icon;
+          return (
+            <button type="button" key={account.email} disabled={Boolean(busy)} onClick={() => onPick(account.email, data.password)}>
+              <span className={`demo-icon ${role.color}`}><Icon size={20} className={busy === account.email ? "spin" : ""} /></span>
+              <span className="demo-text">
+                <strong>{role.title}{account.flat_no && account.role === "resident" ? ` · ${account.flat_no}` : ""}</strong>
+                <span>{role.text}</span>
+                <span className="demo-email">{account.email}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function AuthLayout({ children }) {
   return (
@@ -34,19 +65,23 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(""); // email being signed in
 
-  async function submit(event) {
-    event.preventDefault();
-    setBusy(true);
+  async function signIn(address, secret) {
+    setBusy(address);
     setError("");
     try {
-      const user = await login(email, password);
+      const user = await login(address, secret);
       navigate(user.role === "security" ? "/gate" : "/dashboard", { replace: true });
     } catch (e) {
       setError(e.message);
-      setBusy(false);
+      setBusy("");
     }
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    signIn(email, password);
   }
 
   return (
@@ -61,17 +96,10 @@ export function LoginPage() {
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <Button type="submit" loading={busy} className="block">Sign in</Button>
+        <Button type="submit" icon={LogIn} loading={Boolean(busy)} className="block">Sign in</Button>
       </form>
       <p className="center">New resident? <Link to="/register">Register your flat</Link></p>
-      {import.meta.env.DEV && (
-        <div className="demo">
-          <p className="small muted">Development demo accounts (password <code>Society@123</code>)</p>
-          <div className="row wrap">
-            {DEMO.map(([name, address]) => <Button key={address} variant="secondary" size="sm" onClick={() => { setEmail(address); setPassword("Society@123"); }}>{name}</Button>)}
-          </div>
-        </div>
-      )}
+      <DemoLogins busy={busy} onPick={(address, secret) => { setEmail(address); setPassword(secret); signIn(address, secret); }} />
     </AuthLayout>
   );
 }

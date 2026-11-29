@@ -112,6 +112,12 @@ FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY") or SECRET_KEY
 
 RUN_SCHEDULER = env_bool("RUN_SCHEDULER", True)
 
+# One-click demo accounts on the sign-in screen. Off unless this is a development setup with demo data,
+# or DEMO_LOGIN=true is set deliberately (for a public demonstration server).
+DEMO_LOGIN = env_bool("DEMO_LOGIN") if env("DEMO_LOGIN") else DEBUG and env_bool("SEED_DEMO")
+DEMO_PASSWORD = env("DEMO_PASSWORD", "Society@123")
+ADMIN_EMAIL = env("ADMIN_EMAIL", "superadmin@societyconnect.local")
+
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET")

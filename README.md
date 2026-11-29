@@ -37,6 +37,7 @@ If that file is missing the script creates it and asks for the database password
 
 ## Demo accounts (development data only)
 
+The sign-in screen offers these as **one-click demo accounts** (`DEMO_LOGIN` in `.env`).
 Password for all: `Society@123` (`DEMO_PASSWORD` in `.env`).
 
 | Role | Email |

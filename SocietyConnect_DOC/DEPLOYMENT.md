@@ -4,6 +4,8 @@
 
 - [ ] Start with an **empty database** and `SEED_DEMO=false`.
 - [ ] `DEBUG=false` (this also disables the payment simulator).
+- [ ] `DEMO_LOGIN=false`. Set it to `true` only on a public demonstration server with demo data, because
+      anyone who opens the page can then sign in.
 - [ ] New long random `SECRET_KEY` and `FIELD_ENCRYPTION_KEY`; back up the encryption key.
 - [ ] Strong `ADMIN_PASSWORD` before the first run, then change it after signing in.
 - [ ] `ALLOWED_HOSTS=your.domain`, `COOKIE_SECURE=true`, HTTPS only.

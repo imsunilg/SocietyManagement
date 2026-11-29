@@ -48,6 +48,7 @@ workflow (bills, payments, bookings, polls, SOS) are changed only through the ac
 | Area | Endpoint | Body |
 |---|---|---|
 | Account | `POST auth/register/` | `society_code, flat_no, full_name, email, phone, resident_type, password` |
+| | `GET auth/demo/` | sample accounts for the sign-in screen (empty unless demo login is on) |
 | | `GET auth/society/?code=` | flats of a society for registration |
 | | `GET/PATCH auth/me/` | profile |
 | | `POST auth/password/` | `current_password, password` |

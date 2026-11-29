@@ -25,6 +25,7 @@ urlpatterns = [
 
     # authentication
     path("auth/login/", auth.login),
+    path("auth/demo/", auth.demo_accounts),
     path("auth/refresh/", auth.refresh),
     path("auth/logout/", auth.logout),
     path("auth/register/", auth.register),

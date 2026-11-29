@@ -36,6 +36,7 @@ Every setting is described in `.env.example`. The important ones:
 | `FIELD_ENCRYPTION_KEY` | Encrypts identity-proof numbers. **Back it up**; changing it makes old values unreadable |
 | `DEBUG` | `true` only for development |
 | `SEED_DEMO`, `DEMO_PASSWORD` | Demo data on first run |
+| `DEMO_LOGIN` | One-click demo accounts on the sign-in screen. Empty = on only when `DEBUG` and `SEED_DEMO` are true |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First super administrator |
 | `PG_BIN` (optional) | Folder containing `libpq.dll` if PostgreSQL is installed in a custom location |
 
@@ -67,7 +68,7 @@ If a first run is interrupted while demo data is loading, reset the database thi
 .\start.bat -Test
 ```
 
-The 36 end-to-end API tests drop, create and seed `SocietyConnect_Test` on every run. The development
+The end-to-end API tests drop, create and seed `SocietyConnect_Test` on every run. The development
 database is not touched.
 
 ## Troubleshooting

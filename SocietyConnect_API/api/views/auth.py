@@ -1,3 +1,6 @@
+from functools import lru_cache
+
+from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -29,6 +32,16 @@ def check_strength(password):
 
 def public(view):
     return authentication_classes([])(permission_classes([AllowAny])(view))
+
+
+# accounts created by the demo data loader, in the order they are offered
+DEMO_EMAILS = ["admin@omkar.local", "resident@omkar.local", "guard@omkar.local", "committee@omkar.local"]
+
+
+@lru_cache(maxsize=64)
+def _is_demo_password(password, password_hash):
+    # password hashing is deliberately slow; a changed password has a new hash and is checked again
+    return check_password(password, password_hash)
 
 
 def _session_response(user, token, refresh):
@@ -68,6 +81,20 @@ def login(request):
     refresh, digest, expires = auth.new_refresh_token()
     user = db.call("fn_auth_session_start", found["id"], digest, expires, auth.client_ip(request))
     return _session_response(user, auth.create_access_token(found["id"]), refresh)
+
+
+@api_view(["GET"])
+@public
+def demo_accounts(request):
+    """Sample sign-ins for the login screen. Empty unless demo login is enabled."""
+    if not settings.DEMO_LOGIN:
+        return Response({"password": None, "accounts": []})
+    found = db.call("fn_auth_demo_accounts", DEMO_EMAILS + [settings.ADMIN_EMAIL]) or []
+    accounts = [
+        {key: row[key] for key in ("email", "full_name", "role", "is_super", "flat_no")}
+        for row in found if _is_demo_password(settings.DEMO_PASSWORD, row["password_hash"])
+    ]
+    return Response({"password": settings.DEMO_PASSWORD if accounts else None, "accounts": accounts})
 
 
 @api_view(["POST"])

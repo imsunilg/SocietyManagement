@@ -6,8 +6,10 @@ BEGIN NEW.updated_at := now(); RETURN NEW; END $$;
 DO $$
 DECLARE t record;
 BEGIN
+    -- base tables only: views also expose updated_at and exist when this script is applied again
     FOR t IN SELECT c.table_name FROM information_schema.columns c
-              WHERE c.table_schema = current_schema() AND c.column_name = 'updated_at'
+               JOIN information_schema.tables x ON x.table_schema = c.table_schema AND x.table_name = c.table_name
+              WHERE c.table_schema = current_schema() AND c.column_name = 'updated_at' AND x.table_type = 'BASE TABLE'
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS touch ON %I', t.table_name);
         EXECUTE format('CREATE TRIGGER touch BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION trg_touch()', t.table_name);

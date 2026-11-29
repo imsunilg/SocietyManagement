@@ -100,6 +100,19 @@ BEGIN
     RETURN fn_auth_me(a.uid);
 END $$;
 
+-- Candidate accounts for the demo sign-in panel. The hash stays on the server: the API uses it to
+-- list only accounts whose password still is the configured demo password.
+CREATE OR REPLACE FUNCTION fn_auth_demo_accounts(p_emails jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'email', u.email, 'full_name', u.full_name, 'role', u.role_code, 'is_super', u.is_super,
+               'password_hash', u.password_hash,
+               'flat_no', (SELECT f.flat_no FROM residents r JOIN flats f ON f.id = r.flat_id
+                            WHERE r.user_id = u.id AND r.status = 'active' AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1)
+           ) ORDER BY e.position), '[]')
+      FROM jsonb_array_elements_text(p_emails) WITH ORDINALITY e(email, position)
+      JOIN users u ON lower(u.email) = lower(e.email) AND u.deleted_at IS NULL AND u.status = 'active';
+$$;
+
 -- Public lookup used by the registration form.
 CREATE OR REPLACE FUNCTION fn_auth_society_lookup(p_code text) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE s societies%ROWTYPE;
