@@ -125,7 +125,7 @@ export function ComplaintsPage() {
   ];
 
   return (
-    <div className={manager ? "" : "narrow"}>
+    <div className={manager ? "" : "narrow has-fab"}>
       <PageHeader crumb={manager ? "Operations" : undefined} title={manager ? "Helpdesk tickets" : "Helpdesk"} subtitle={manager ? "Review, assign and resolve complaints." : "Track your complaints and requests"}>
         {manager && <Button variant="secondary" icon={Download} onClick={() => feedback.run(() => api.download("/resources/complaints/export/", "complaints.csv", { ...rest, status }))}>Export</Button>}
         {manager && can("complaints", "create") && <Button icon={Plus} onClick={() => setCreating(true)}>New complaint</Button>}

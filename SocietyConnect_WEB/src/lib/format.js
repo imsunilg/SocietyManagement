@@ -41,6 +41,8 @@ export const label = (value) => {
   if (value === true) return "Yes";
   if (value === false) return "No";
   if (value === null || value === undefined || value === "") return "-";
+  const special = { upi: "UPI", noc: "NOC", sos: "SOS", razorpay: "Razorpay" };
+  if (special[value]) return special[value];
   const text = String(value).replace(/_/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 };

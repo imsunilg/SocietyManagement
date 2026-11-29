@@ -25,6 +25,18 @@ BEGIN
          WHERE u.id = x.id;
     END LOOP;
 
+    -- spread today's gate activity and earlier allocations over time
+    FOR c IN SELECT id, row_number() OVER (ORDER BY id DESC) AS n FROM visitors WHERE society_id = p_sid LOOP
+        v_base := GREATEST(now() - make_interval(mins => (c.n * 23)::int), current_date + interval '5 minutes');
+        UPDATE visitors SET created_at = v_base,
+               entry_at = CASE WHEN entry_at IS NOT NULL THEN LEAST(v_base + interval '3 minutes', now()) END,
+               exit_at = CASE WHEN exit_at IS NOT NULL THEN LEAST(v_base + interval '15 minutes', now()) END
+         WHERE id = c.id;
+        UPDATE visitor_logs SET logged_at = v_base WHERE visitor_id = c.id;
+    END LOOP;
+    UPDATE parking_slots SET allocated_at = now() - make_interval(days => (id % 40)::int + 2) WHERE society_id = p_sid AND allocated_at IS NOT NULL;
+    UPDATE staff_attendance SET check_in = '08:55' WHERE society_id = p_sid AND attendance_date = current_date AND check_in IS NULL;
+
     -- older notifications are already read
     UPDATE notifications SET read_at = now(), pushed_at = now()
      WHERE society_id = p_sid AND id NOT IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY id DESC) n

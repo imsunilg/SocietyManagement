@@ -212,6 +212,14 @@ class SecurityTests(Base):
         omkar_user = self.who("resident").user["id"]
         self.call("other_admin", "patch", f"/api/users/{omkar_user}/", {"status": "disabled"}, expect=404)
 
+    def test_shared_accounts_are_protected(self):
+        created = self.call("other_admin", "post", "/api/users/", {"full_name": "Shared Admin", "email": "shared@example.com",
+                            "role_code": "admin", "password": "Shared@Pass91"}, expect=201)
+        self.call("super", "post", "/api/users/grant/", {"email": "shared@example.com"})  # now also in the first society
+        self.call("admin", "patch", f"/api/users/{created['id']}/", {"password": "Taken@Over992"}, expect=403)
+        self.call("admin", "delete", f"/api/users/{created['id']}/", expect=403)
+        self.call("super", "patch", f"/api/users/{created['id']}/", {"status": "disabled"})
+
     def test_sensitive_fields_are_hidden(self):
         self.assertTrue(all("otp" not in v for v in self.items("guard", "visitors")))
         self.assertTrue(all("outstanding" not in f and "owner_phone" not in f for f in self.items("guard", "flats")))

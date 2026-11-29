@@ -12,7 +12,6 @@ import { PayModal } from "./billing.jsx";
 import GatePage from "./gate.jsx";
 
 const firstName = (name) => name.split(" ")[0];
-const lakh = (rows) => rows.map((r) => ({ ...r }));
 
 function Activity({ items }) {
   if (!items.length) return <Empty title="No activity yet" />;
@@ -66,7 +65,7 @@ function TrendCards({ data }) {
   return (
     <div className="grid two-one">
       <Card title="Monthly collection trend" subtitle="Last 6 months: billed against collected">
-        <Bars data={lakh(data.trend)} x="month" series={[{ key: "expected", name: "Expected", color: "var(--viz-context)" }, { key: "collected", name: "Collected", color: "var(--viz-1)" }]} />
+        <Bars data={data.trend} x="month" series={[{ key: "expected", name: "Expected", color: "var(--viz-context)" }, { key: "collected", name: "Collected", color: "var(--viz-1)" }]} />
       </Card>
       <BillDonut billing={data.billing} period={data.period} />
     </div>

@@ -222,7 +222,7 @@ export function SettingsPage() {
           <Card>
             <Form key={society.updated_at} fields={RESOURCES.societies.fields} record={society} submitLabel="Save settings"
               onSubmit={async (data) => { if (can("societies", "edit")) await api.update("societies", society.id, data); feedback.success("Settings saved."); state.reload(); reloadUser(); }} />
-            <p className="muted small">{label("late fees are applied automatically once, after the grace period, to every overdue bill.")}</p>
+            <p className="muted small">Late fees are applied automatically, once per overdue bill, after the grace period.</p>
           </Card>
         )}
       </Async>

@@ -163,9 +163,7 @@ function ManagedVisitors() {
     { key: "name", label: "Visitor", sort: true, render: (v) => <div className="person">{v.photo_url ? <a href={v.photo_url} target="_blank" rel="noreferrer"><img className="avatar" src={v.photo_url} alt="" /></a> : <Avatar name={v.name} />}<div><strong>{v.name}</strong><span className="sub">{v.phone}</span></div></div> },
     { key: "purpose", label: "Purpose", render: (v) => <>{v.purpose}<span className="sub">{label(v.visitor_type)}{v.vehicle_no ? ` · ${v.vehicle_no}` : ""}</span></> },
     { key: "flat_no", label: "Flat", sort: true, render: (v) => <><strong>{v.flat_no}</strong><span className="sub">{v.host_name}</span></> },
-    { key: "entry_at", label: "In", sort: true, render: (v) => (v.entry_at ? dateTime(v.entry_at) : "-") },
-    { key: "exit_at", label: "Out", render: (v) => (v.exit_at ? dateTime(v.exit_at) : v.status === "inside" ? "Inside" : "-") },
-    { key: "created_at", label: "Registered", sort: true, render: (v) => date(v.created_at) },
+    { key: "entry_at", label: "In / out", sort: true, render: (v) => <span className="nowrap">{v.entry_at ? clock(v.entry_at) : "-"}{v.exit_at ? ` – ${clock(v.exit_at)}` : ""}<span className="sub">{date(v.entry_at || v.created_at)}</span></span> },
     { key: "status", label: "Status", render: (v) => <VisitorBadge status={v.status} /> },
   ];
 

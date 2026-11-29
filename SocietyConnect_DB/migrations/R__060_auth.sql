@@ -174,6 +174,12 @@ BEGIN
     SELECT * INTO u FROM users x WHERE x.id = p_id AND x.deleted_at IS NULL
         AND (a.is_super OR (NOT x.is_super AND EXISTS (SELECT 1 FROM user_societies us WHERE us.user_id = x.id AND us.society_id = a.sid)));
     IF NOT FOUND THEN RAISE EXCEPTION 'User not found.' USING ERRCODE = 'SC404'; END IF;
+    -- an account shared with a society the caller does not manage is reserved for the super administrator,
+    -- otherwise resetting its password would open that other society
+    IF NOT a.is_super AND EXISTS (SELECT 1 FROM user_societies t WHERE t.user_id = u.id
+           AND NOT EXISTS (SELECT 1 FROM user_societies mine WHERE mine.user_id = a.uid AND mine.society_id = t.society_id)) THEN
+        RAISE EXCEPTION 'This account also belongs to another society. Ask the super administrator to change it.' USING ERRCODE = 'SC403';
+    END IF;
     RETURN u;
 END $$;
 
