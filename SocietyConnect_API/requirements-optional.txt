@@ -1,0 +1,3 @@
+# Only needed when the matching integration is configured in .env
+cloudinary>=1.41          # CLOUDINARY_URL
+firebase-admin>=6.5       # FIREBASE_CREDENTIALS_FILE (push notifications)
