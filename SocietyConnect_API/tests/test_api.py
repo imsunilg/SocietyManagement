@@ -6,7 +6,9 @@ A throw-away database "<name>_Test" is dropped, created, migrated and seeded for
 """
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -39,9 +41,10 @@ from django.conf import settings  # noqa: E402
 from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
 from django.core.management import call_command  # noqa: E402
 from django.test import Client, override_settings  # noqa: E402
+from dotenv import dotenv_values  # noqa: E402
 from psycopg import sql  # noqa: E402
 
-from core import db, migrator  # noqa: E402
+from core import db, migrator, package, snapshot  # noqa: E402
 from core.seed import _png  # noqa: E402
 
 PASSWORD = "Society@123"
@@ -128,6 +131,84 @@ class MigrationTests(Base):
         self.assertEqual(sorted(applied), sorted(f.name for f in (settings.DB_DIR / "migrations").glob("R__*.sql")))
         self.assertEqual(migrator.migrate(), [])
         self.assertTrue(self.items("admin", "flats"))
+
+
+class SnapshotTests(Base):
+    """Copying the database to another computer: export, rebuild, never overwrite, never leak secrets."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.folder = Path(cls.temp.name) / "snapshot"
+        cfg = db.config()
+        cls.copy = f"{cfg['dbname']}_Copy"
+        cls.connection_string = re.sub(r"Database=[^;]+", f"Database={cls.copy}", settings.DB_CONNECTION, flags=re.I)
+        cls.secret = db.call("fn_encrypt", "1234 5678 9012", settings.FIELD_ENCRYPTION_KEY)
+        cls.manifest = snapshot.export(cls.folder)
+
+    @classmethod
+    def tearDownClass(cls):
+        cfg = db.config()
+        prefix = cls.copy[:30]
+        with psycopg.connect(**db.connect_kwargs(cfg, dbname="postgres"), autocommit=True) as conn:
+            for name in [cls.copy, *cls.backups]:
+                assert name.startswith(prefix) and "_Test" in name
+                conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+        cls.temp.cleanup()
+
+    backups = []
+
+    def restore(self, **options):
+        env_file = Path(self.temp.name) / "restored.env"
+        if not env_file.exists():
+            env_file.write_text("DB_CONNECTION=Host=x;SearchPath=Other\nFIELD_ENCRYPTION_KEY=old\n", encoding="utf-8")
+        with override_settings(DB_CONNECTION=self.connection_string, MEDIA_ROOT=Path(self.temp.name) / "media"):
+            result = snapshot.restore(self.folder, env_file=env_file, **options)
+        if result.get("backup"):
+            self.backups.append(result["backup"])
+        return result, env_file
+
+    def query(self, function, *args):
+        cfg = db.parse_connection_string(self.connection_string)
+        with psycopg.connect(**db.connect_kwargs(cfg)) as conn:
+            return migrator._call(conn, function, *args)
+
+    def test_restore_then_keep_then_replace(self):
+        first, env_file = self.restore()
+        self.assertEqual(first["status"], "restored", first)
+        self.assertIsNone(first["backup"])
+        self.assertEqual(self.query("fn_snapshot_info")["tables"], self.manifest["tables"])
+        self.assertGreater(first["files"], 0)
+        # the carried key opens values encrypted on the source computer
+        values = dotenv_values(env_file)
+        self.assertEqual(self.query("fn_decrypt", self.secret, values["FIELD_ENCRYPTION_KEY"]), "1234 5678 9012")
+        self.assertIn("SearchPath=SocietyConnectMaster", values["DB_CONNECTION"])
+
+        self.assertEqual(self.restore()[0]["status"], "kept")
+        self.assertEqual(self.restore(replace=True, confirm=lambda name: False)[0]["status"], "cancelled")
+        replaced = self.restore(replace=True, confirm=lambda name: True)[0]
+        self.assertEqual(replaced["status"], "restored")
+        self.assertTrue(replaced["backup"].startswith(self.copy[:30]))
+
+    def test_damaged_copy_is_refused(self):
+        damaged = Path(self.temp.name) / "damaged"
+        shutil.copytree(self.folder, damaged)
+        with open(damaged / snapshot.DUMP, "ab") as handle:
+            handle.write(b"x")
+        with self.assertRaises(snapshot.SnapshotError):
+            snapshot.restore(damaged)
+        self.assertIsNone(snapshot.load_manifest(Path(self.temp.name) / "nothing-here"))
+
+    def test_package_leaves_secrets_behind(self):
+        root = settings.BASE_DIR.parent
+        names = [p.relative_to(root).as_posix() for p in package.project_files(root)]
+        self.assertIn("setup.bat", names)
+        self.assertIn("SocietyConnect_API/.env.example", names)
+        self.assertIn("SocietyConnect_DB/migrations/R__120_snapshot.sql", names)
+        for name in names:
+            parts = name.split("/")
+            self.assertFalse({"node_modules", ".venv", ".git", "media", "snapshot", "DemoImages"} & set(parts), name)
+            self.assertFalse(parts[-1] == ".env" or parts[-1].startswith("Prompt_"), name)
 
 
 class AuthTests(Base):

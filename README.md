@@ -27,13 +27,27 @@ opens <http://localhost:5173>. Press `Ctrl+C` to stop.
 |---|---|
 | `-Prod` | Builds the web app and serves everything on <http://localhost:8000> |
 | `-SetupOnly` | Prepare dependencies and database, then exit |
+| `-DatabaseOnly` | Create or update the database only, then exit |
+| `-Package` | Create the setup ZIP for another computer |
 | `-Test` | Run the API tests on a separate `SocietyConnect_Test` database |
 | `-NoBrowser` | Do not open the browser |
 | `-AutoCommit` | Also commit file changes to the local git repository automatically |
 
-Requirements: Windows 10/11, PostgreSQL 13 or newer on `localhost:5432`, Python 3.11–3.13, Node.js 20+.
-The connection string lives in `SocietyConnect_API\.env` (`DB_CONNECTION=Host=...;SearchPath=SocietyConnectMaster`).
-If that file is missing the script creates it and asks for the database password.
+Requirements: Windows 10/11, PostgreSQL 13 or newer, Python 3.11–3.13, Node.js 20.19+ or 22.12+. Missing
+programs are installed with `winget`. The connection string lives in `SocietyConnect_API\.env`
+(`DB_CONNECTION=Host=...;SearchPath=SocietyConnectMaster`). If that file is missing the script creates it and
+asks for the database port and password.
+
+## Move it to another computer
+
+1. Here: double-click **`create-setup-package.bat`**. It creates a ZIP with the project and a copy of the
+   current database in `SocietyConnect_Package`.
+2. There: unblock and extract the ZIP, then double-click **`setup.bat`**. It installs what is missing, creates
+   the database from the copy and runs the application. The database copy needs PostgreSQL of the same major
+   version as here, or newer.
+
+`setup-database.bat` creates only the database. The package contains private data; see
+[the full guide](SocietyConnect_DOC/NEW_COMPUTER_SETUP.md).
 
 ## Demo accounts (development data only)
 

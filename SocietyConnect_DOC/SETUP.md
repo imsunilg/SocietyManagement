@@ -4,6 +4,9 @@
 
 Run `start.bat` in the project root. Nothing else is required.
 
+To set up another computer with a copy of the current database, see
+[NEW_COMPUTER_SETUP.md](NEW_COMPUTER_SETUP.md).
+
 ## Manual setup
 
 ```powershell
@@ -61,6 +64,10 @@ $env:PGPASSWORD = "<password>"
 ```
 
 If a first run is interrupted while demo data is loading, reset the database this way.
+
+If `SocietyConnect_DB\snapshot` exists (it does after creating a setup package), `start.bat` rebuilds a
+missing database from that copy instead of loading fresh demo data. Move the folder elsewhere first to get
+fresh demo data.
 
 ## Tests
 

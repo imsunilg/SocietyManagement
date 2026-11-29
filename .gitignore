@@ -5,6 +5,9 @@
 firebase-credentials*.json
 # contains a database password
 SocietyConnect_DOC/Prompt_1.md
+# database copies and setup packages hold real data and the encryption key
+SocietyConnect_DB/snapshot/
+SocietyConnect_Package/
 # third-party reference screenshots
 SocietyConnect_DOC/DemoImages/
 

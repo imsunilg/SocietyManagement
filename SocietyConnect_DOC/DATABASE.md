@@ -65,6 +65,7 @@ societies ─┬─ buildings ── flats ─┬─ residents ── users
 | `R__050` | Generic list / get / create / update / delete |
 | `R__060` … `R__100` | Authentication, billing, operations, community, dashboards, reports, jobs |
 | `R__110` | Demo data helpers |
+| `R__120` | Row counts and file list used to copy the database to another computer |
 
 - `V###` files run once. To change a table, add `V002__description.sql`; never edit an applied file.
 - `R__` files run again (all of them, in order) whenever one changes.

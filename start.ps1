@@ -2,19 +2,27 @@
 .SYNOPSIS
     Sets up and runs SocietyConnect from start to finish.
 .DESCRIPTION
-    Checks Python, Node.js and PostgreSQL, creates the configuration, installs dependencies, creates the
-    database and schema, applies the SQL scripts, loads demo data on the first run, then starts the API and
-    the web application and opens the browser. Press Ctrl+C to stop.
-.PARAMETER Prod         Build the web app and serve everything from one production server (waitress).
-.PARAMETER SetupOnly    Prepare everything but do not start the servers.
-.PARAMETER Test         Run the API test suite (uses a separate "<database>_Test" database) and exit.
-.PARAMETER NoBrowser    Do not open the browser.
-.PARAMETER AutoCommit   Also run scripts\auto-commit.ps1 while the application is running.
+    Checks Python, Node.js and PostgreSQL (installing what is missing), creates the configuration, installs
+    dependencies, creates the database - from the packaged copy in SocietyConnect_DB\snapshot when there is
+    one, otherwise a new one with demo data - applies the SQL scripts, then starts the API and the web
+    application and opens the browser. Press Ctrl+C to stop.
+.PARAMETER Prod             Build the web app and serve everything from one production server (waitress).
+.PARAMETER SetupOnly        Prepare everything but do not start the servers.
+.PARAMETER DatabaseOnly     Create or update the database, then exit (Node.js is not needed).
+.PARAMETER ReplaceDatabase  Load the packaged copy over a database that already holds data (the old one is kept
+                            under another name).
+.PARAMETER Package          Create a ZIP with the project and the current database for another computer.
+.PARAMETER Test             Run the API test suite (uses a separate "<database>_Test" database) and exit.
+.PARAMETER NoBrowser        Do not open the browser.
+.PARAMETER AutoCommit       Also run scripts\auto-commit.ps1 while the application is running.
 #>
 [CmdletBinding()]
 param(
     [switch]$Prod,
     [switch]$SetupOnly,
+    [switch]$DatabaseOnly,
+    [switch]$ReplaceDatabase,
+    [switch]$Package,
     [switch]$Test,
     [switch]$NoBrowser,
     [switch]$AutoCommit
@@ -26,6 +34,7 @@ $Api = Join-Path $Root "SocietyConnect_API"
 $Web = Join-Path $Root "SocietyConnect_WEB"
 $Run = Join-Path $Root ".run"
 New-Item -ItemType Directory -Force $Run | Out-Null
+$needsNode = -not ($DatabaseOnly -or $Package -or $Test)
 
 function Write-Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }
 function Stop-Setup($text) { Write-Host "ERROR: $text" -ForegroundColor Red; exit 1 }
@@ -52,10 +61,52 @@ function Find-Python {
     return $null
 }
 
-function Install-WithWinget($id, $name) {
+# A program installed a moment ago is on the machine's PATH but not yet on this window's PATH.
+function Update-SessionPath {
+    $env:Path = (@([Environment]::GetEnvironmentVariable("Path", "Machine"),
+                   [Environment]::GetEnvironmentVariable("Path", "User"), $env:Path) | Where-Object { $_ }) -join ";"
+}
+
+function Install-WithWinget($id, $name, [string[]]$extra) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Stop-Setup "$name is required. Install it and run this script again." }
-    Write-Host "$name was not found. Installing it for the current user with winget..." -ForegroundColor Yellow
-    & winget install --id $id --exact --scope user --silent --accept-source-agreements --accept-package-agreements
+    Write-Host "$name was not found. Installing it with winget..." -ForegroundColor Yellow
+    $arguments = @("install", "--id", $id, "--exact", "--accept-source-agreements", "--accept-package-agreements") + $extra
+    & winget @arguments
+    Update-SessionPath
+}
+
+function Test-Node {
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { return $false }
+    $version = [version]((& node --version).TrimStart("v") -replace '-.*$', '')
+    return ($version.Major -eq 20 -and $version.Minor -ge 19) -or ($version.Major -eq 22 -and $version.Minor -ge 12) -or ($version.Major -gt 22)
+}
+
+function Read-Secret($prompt) {
+    $secure = Read-Host $prompt -AsSecureString
+    return [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+}
+
+function Test-PostgresInstalled {
+    if ($env:PG_BIN) { return $true }
+    if (Test-Path "$env:ProgramFiles\PostgreSQL\*\bin\libpq.dll") { return $true }
+    $config = Join-Path $Api ".env"
+    return (Test-Path $config) -and [bool](Select-String -Path $config -Pattern '^PG_BIN=.+' -Quiet)
+}
+
+function Install-Postgres {
+    Write-Host "PostgreSQL was not found on this computer." -ForegroundColor Yellow
+    if ((Read-Host "Install PostgreSQL 18 now? Windows will ask for administrator permission [y/N]") -notmatch '^[Yy]') {
+        Stop-Setup "Install PostgreSQL 18 or newer, then run this again."
+    }
+    do {
+        $first = Read-Secret "Choose a password for the database user 'postgres' (8 or more letters and digits)"
+        $valid = $first -match '^[A-Za-z0-9]{8,}$' -and $first -ceq (Read-Secret "Type it again")
+        if (-not $valid) { Write-Host "The passwords must match and contain at least 8 letters or digits." -ForegroundColor Yellow }
+    } until ($valid)
+    Install-WithWinget "PostgreSQL.PostgreSQL.18" "PostgreSQL 18" @(
+        "--override", "--mode unattended --unattendedmodeui minimal --superpassword $first --serverport 5432")
+    if (-not (Test-PostgresInstalled)) { Stop-Setup "PostgreSQL was not installed. Install it manually, then run this again." }
+    $script:NewDatabasePassword = $first
 }
 
 function Get-FileStamp([string[]]$paths) { ($paths | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash }) -join "-" }
@@ -68,35 +119,50 @@ function New-Secret {
     return ([Convert]::ToBase64String($bytes) -replace '[^A-Za-z0-9]', '')
 }
 
+function Save-Text($path, $text) { [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false)) }
+
+# Writes the server port and password into the DB_CONNECTION line of .env.
+function Set-DatabaseLogin($path, [string]$port, [string]$password) {
+    $content = [IO.File]::ReadAllText($path)
+    $current = [regex]::Match($content, '(?m)^DB_CONNECTION=([^\r\n]*)').Groups[1].Value
+    if ($current -match "^'(.*)'$") { $current = $Matches[1].Replace("\'", "'").Replace("\\", "\") }
+    $parts = @($current -split ';' | Where-Object { $_ -and $_ -notmatch '^\s*(Port|Password)\s*=' })
+    $value = (@($parts) + "Port=$port" + "Password=$password") -join ';'
+    if ($value -match "[\s#'`"]") { $value = "'" + $value.Replace("\", "\\").Replace("'", "\'") + "'" }
+    $line = "DB_CONNECTION=$value"
+    $evaluator = [Text.RegularExpressions.MatchEvaluator] { param($m) $line }
+    Save-Text $path ([regex]::Replace($content, '(?m)^DB_CONNECTION=[^\r\n]*', $evaluator))
+}
+
+function Read-DatabaseLogin($path) {
+    $port = Read-Host "PostgreSQL port [5432]"
+    if (-not $port) { $port = "5432" }
+    if ($port -notmatch '^\d{2,5}$') { Stop-Setup "The port must be a number." }
+    $password = Read-Secret "PostgreSQL password for user 'postgres'"
+    if ($password.Contains(";")) { Stop-Setup "A password containing ';' cannot be used in the connection string." }
+    Set-DatabaseLogin $path $port $password
+}
+
 function Test-PortBusy($port) { [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) }
 
 # ------------------------------------------------------------------ tools
 Write-Step "Checking required tools"
 $python = Find-Python
-if (-not $python) { Install-WithWinget "Python.Python.3.12" "Python 3.12"; $python = Find-Python }
+if (-not $python) { Install-WithWinget "Python.Python.3.12" "Python 3.12" @("--scope", "user", "--silent"); $python = Find-Python }
 if (-not $python) { Stop-Setup "Python 3.11 - 3.13 is required." }
 Write-Host "Python : $python"
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Install-WithWinget "OpenJS.NodeJS.LTS" "Node.js LTS" }
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Stop-Setup "Node.js 20+ is required. Open a new terminal after installing it." }
-Write-Host "Node   : $(node --version)"
+if ($needsNode) {
+    if (-not (Test-Node)) { Install-WithWinget "OpenJS.NodeJS.LTS" "Node.js 22 or newer" @("--silent") }
+    if (-not (Test-Node)) { Stop-Setup "Node.js 20.19+ or 22.12+ is required. Install the current LTS version and run this again." }
+    Write-Host "Node   : $(node --version)"
+}
 
+$NewDatabasePassword = $null
+if (-not (Test-PostgresInstalled)) { Install-Postgres }
 $services = Get-Service "postgresql*" -ErrorAction SilentlyContinue
 if ($services -and -not ($services | Where-Object Status -eq "Running")) {
     try { $services | Select-Object -Last 1 | Start-Service } catch { Write-Host "Start the PostgreSQL service (it is stopped)." -ForegroundColor Yellow }
-}
-
-# ------------------------------------------------------------------ configuration
-$envFile = Join-Path $Api ".env"
-if (-not (Test-Path $envFile)) {
-    Write-Step "Creating SocietyConnect_API\.env"
-    $secure = Read-Host "PostgreSQL password for user 'postgres' on localhost:5432" -AsSecureString
-    $password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    $content = Get-Content (Join-Path $Api ".env.example") -Raw
-    $content = $content.Replace("Password=CHANGE_ME", "Password=$password")
-    $content = $content -replace '(?m)^SECRET_KEY=.*$', "SECRET_KEY=$(New-Secret)"
-    $content = $content -replace '(?m)^FIELD_ENCRYPTION_KEY=.*$', "FIELD_ENCRYPTION_KEY=$(New-Secret)"
-    [IO.File]::WriteAllText($envFile, $content, (New-Object Text.UTF8Encoding $false))
 }
 
 # ------------------------------------------------------------------ backend
@@ -113,14 +179,51 @@ if ((Test-Changed $pyMarker $pyStamp)) {
     Set-Content $pyMarker $pyStamp -Encoding ascii
 }
 
+# ------------------------------------------------------------------ configuration
+$envFile = Join-Path $Api ".env"
+if (-not (Test-Path $envFile)) {
+    Write-Step "Creating SocietyConnect_API\.env"
+    $content = Get-Content (Join-Path $Api ".env.example") -Raw
+    $content = $content -replace '(?m)^SECRET_KEY=[^\r\n]*', "SECRET_KEY=$(New-Secret)"
+    $content = $content -replace '(?m)^FIELD_ENCRYPTION_KEY=[^\r\n]*', "FIELD_ENCRYPTION_KEY=$(New-Secret)"
+    Save-Text $envFile $content
+}
+# a DB_CONNECTION environment variable takes priority over .env, so nothing is asked then
+if (-not $env:DB_CONNECTION) {
+    if ($NewDatabasePassword) { Set-DatabaseLogin $envFile "5432" $NewDatabasePassword }
+    elseif (Select-String -Path $envFile -Pattern 'Password=CHANGE_ME' -Quiet) { Read-DatabaseLogin $envFile }
+}
+
+Write-Step "Connecting to PostgreSQL"
+for ($attempt = 1; ; $attempt++) {
+    Push-Location $Api
+    try { & $venvPython manage.py db_check } finally { Pop-Location }
+    if ($LASTEXITCODE -eq 0) { break }
+    if ($env:DB_CONNECTION -or $attempt -ge 3) { Stop-Setup "Could not connect to PostgreSQL. Check DB_CONNECTION in SocietyConnect_API\.env and that the service is running." }
+    Write-Host "Enter the connection details again." -ForegroundColor Yellow
+    Read-DatabaseLogin $envFile
+}
+
 if ($Test) {
     Write-Step "Running API tests"
     Invoke-Checked $venvPython @("-m", "unittest", "tests.test_api") $Api
     exit 0
 }
 
-Write-Step "Preparing the database (create database and schema, apply SQL scripts, first-run data)"
+if ($Package) {
+    Write-Step "Creating the setup package (project and current database)"
+    Invoke-Checked $venvPython @("manage.py", "make_package") $Api
+    exit 0
+}
+
+# ------------------------------------------------------------------ database
+Write-Step "Preparing the database"
+$restore = @("manage.py", "db_restore")
+if ($ReplaceDatabase) { $restore += "--replace" }
+Invoke-Checked $venvPython $restore $Api
 Invoke-Checked $venvPython @("manage.py", "init_db") $Api
+
+if ($DatabaseOnly) { Write-Host "`nThe database is ready." -ForegroundColor Green; exit 0 }
 
 # ------------------------------------------------------------------ frontend
 $npmMarker = Join-Path $Run "npm.stamp"
