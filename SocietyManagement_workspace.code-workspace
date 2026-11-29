@@ -1,0 +1,16 @@
+{
+	"folders": [
+		{
+			"path": "SocietyConnect_API"
+		},
+		{
+			"path": "SocietyConnect_DB"
+		},
+		{
+			"path": "SocietyConnect_DOC"
+		},
+		{
+			"path": "SocietyConnect_WEB"
+		}
+	]
+}

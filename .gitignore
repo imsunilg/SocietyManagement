@@ -1,0 +1,25 @@
+# secrets
+.env
+.env.local
+*.pem
+firebase-credentials*.json
+# contains a database password
+SocietyConnect_DOC/Prompt_1.md
+# third-party reference screenshots
+SocietyConnect_DOC/DemoImages/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# node
+node_modules/
+dist/
+
+# runtime
+media/
+logs/
+*.log
+.run/
+.vscode/
